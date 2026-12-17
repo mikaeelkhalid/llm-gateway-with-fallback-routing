@@ -1,6 +1,6 @@
 # LLM Gateway with Fallback Routing
 
-The LLM Gateway gives applications a single HTTP endpoint for text generation. The gateway sends requests to local Ollama and can fall back to a second model. It enforces rate limits and daily output token budgets per team. Observability is planned.
+The LLM Gateway gives applications a single HTTP endpoint for text generation. It sends requests to local Ollama, falls back to a second model when eligible attempts fail, and enforces per-team rate limits and daily output token budgets. Prometheus, Grafana, and Jaeger expose request metrics and traces.
 
 ## Technology stack
 
@@ -33,6 +33,16 @@ curl -sS http://127.0.0.1:8000/v1/generate \
 
 Compose starts FastAPI and Redis. FastAPI reaches Ollama on the Mac through `host.docker.internal` and Redis through the Compose service name `redis`. Set `OLLAMA_URL` to override the full generation endpoint. `docker compose down` stops the containers and keeps Redis data in the named volume.
 
+### Run the local demo
+
+With Docker Desktop and Ollama running, use the same terminal where the engineering key is exported:
+
+```bash
+bash scripts/demo.sh
+```
+
+The script starts Compose, sends a live generation request, and runs the fallback, rate limit, and budget checks. The live request uses the engineering team's limits. The fallback check simulates Ollama responses, while the Redis checks use temporary team keys. The script prints the monitoring URLs and leaves Compose running.
+
 ### Run directly with Python
 
 The gateway requires Python 3, Ollama, and Redis. If `qwen2.5:latest` is missing, install it with `ollama pull qwen2.5:latest`. If Redis is installed and stopped, run `redis-server --bind 127.0.0.1` in a separate terminal. The gateway defaults to `redis://127.0.0.1:6379/0`; set `REDIS_URL` to use a different instance.
@@ -64,7 +74,7 @@ Each team starts with five request tokens and refills one token every 12 seconds
 
 Each team receives 5,000 generated tokens per UTC day. Each Ollama attempt reserves up to 256 output tokens, and successful responses with usage data return the unused portion. Failed attempts and attempts without usage data keep the full reservation. A fallback attempt requires its own reservation. If the team has fewer than 256 tokens available, the gateway returns HTTP 429. This budget measures local output tokens. Dollar budgets for hosted providers remain planned.
 
-## Planned architecture
+## Observability and verification
 
 ### Prometheus metrics
 
