@@ -19,9 +19,10 @@ The gateway calls provider HTTP APIs directly. Applications built with ADK or La
 
 ### Docker Compose on macOS
 
-Start Docker Desktop and Ollama on the Mac. Stop any existing gateway process on port 8000, then run:
+Start Docker Desktop and Ollama on the Mac. Make sure port 8000 is free and pull both models before starting the gateway:
 
 ```bash
+ollama pull qwen2.5:latest && ollama pull gemma3:latest
 export GATEWAY_ENGINEERING_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 docker compose up --build -d
 curl -sS http://127.0.0.1:8000/health
@@ -31,7 +32,7 @@ curl -sS http://127.0.0.1:8000/v1/generate \
   -d '{"prompt":"Explain what a proxy does in one sentence."}'
 ```
 
-Compose starts FastAPI and Redis. FastAPI reaches Ollama on the Mac through `host.docker.internal` and Redis through the Compose service name `redis`. Set `OLLAMA_URL` to override the full generation endpoint. `docker compose down` stops the containers and keeps Redis data in the named volume.
+Compose starts FastAPI, Redis, Prometheus, Grafana, and Jaeger. FastAPI reaches Ollama on the Mac through `host.docker.internal` and Redis through the Compose service name `redis`. Set `OLLAMA_URL` to override the full generation endpoint. `docker compose down` stops the containers and keeps Redis data in the named volume.
 
 ### Run the local demo
 
@@ -76,6 +77,29 @@ Each team receives 5,000 generated tokens per UTC day. Each Ollama attempt reser
 
 ## Observability and verification
 
+### Local endpoints
+
+These links are available while the local Compose stack is running.
+
+| What to check | Local URL |
+| --- | --- |
+| Gateway health | [Health check](http://127.0.0.1:8000/health) |
+| Interactive API docs | [FastAPI Swagger UI](http://127.0.0.1:8000/docs) |
+| Gateway metrics | [Raw Prometheus metrics](http://127.0.0.1:8000/metrics) |
+| Prometheus scrape health | [Prometheus targets](http://127.0.0.1:9090/targets) |
+| Prometheus metric queries | [Prometheus query UI](http://127.0.0.1:9090) |
+| Gateway dashboard | [Grafana](http://127.0.0.1:3000/d/llm-gateway) |
+| Request traces | [Jaeger](http://127.0.0.1:16686) |
+
+For text generation, use the authenticated `POST /v1/generate` command in [Run locally](#run-locally). Redis is reachable from inside Compose. Ollama runs on the Mac. Check both dependencies with:
+
+```bash
+docker compose exec -T redis redis-cli ping
+ollama list
+```
+
+Redis should return `PONG`. Ollama should list `qwen2.5:latest` and `gemma3:latest`.
+
 ### Prometheus metrics
 
 Docker Compose starts Prometheus at `http://127.0.0.1:9090`. It scrapes the gateway's `/metrics` endpoint every 15 seconds. After sending a generation request, query `gateway_generate_requests_total` in Prometheus to see counts by HTTP status. The `gateway_generate_duration_seconds` histogram measures request latency, and `gateway_fallback_attempts_total` counts attempts sent to the backup model.
@@ -118,97 +142,27 @@ docker compose exec -T gateway python - < tests/check_budget.py
 
 The check uses a temporary team. It fills the budget with concurrent reservations, confirms that one excess attempt gets HTTP 429, and verifies that settling an attempt refunds unused tokens exactly once. It then confirms that the refund makes room for another reservation and removes its temporary Redis keys.
 
-### Target architecture
+## Local architecture
 
 ```text
-Client application
-        |
-        v
-LLM gateway
-  - Identify the team
-  - Check rate limits and budget
-  - Select a provider and model
-  - Send the request
-  - Try an eligible fallback if the request fails
-  - Record usage, cost, latency, and errors
-        |
-        +--> OpenAI
-        +--> Anthropic
-        +--> Ollama
-
-Supporting services
-  Redis          -> shared rate-limit and budget state
-  OpenTelemetry  -> request tracing
-  Prometheus     -> metrics
-  Grafana        -> dashboards
+Client -> FastAPI gateway -> Ollama on macOS
+                |               - Qwen primary
+                |               - Gemma fallback
+                +-- Redis for rate limits and token budgets
+                +-- Prometheus metrics -> Grafana
+                +-- OpenTelemetry traces -> Jaeger
 ```
-
-## Roadmap
-
-### 1. Understand the request flow
-
-- Follow a request from the client through FastAPI to Ollama and back.
-- Define the gateway's initial API and configuration.
-- Decide how teams, models, and provider routes are represented.
-
-### 2. Build the smallest working gateway
-
-- Add a health endpoint and a text-generation endpoint.
-- Connect one provider.
-- Validate requests and return a consistent response format.
-- Keep provider credentials in environment variables.
-
-### 3. Add provider fallback
-
-- Add a second provider through a common adapter interface.
-- Configure an ordered list of provider/model routes.
-- Set request timeouts and decide which failures allow fallback.
-- Bound retries and fallback attempts to control latency and cost.
-- Test provider failures using simulated responses.
-
-### 4. Add team controls
-
-- Associate gateway API keys with teams.
-- Implement Redis-backed token-bucket rate limiting.
-- Define budget periods and track estimated spending per team.
-- Reserve budget before requests and reconcile against returned usage.
-- Define how local models and missing provider usage data are accounted for.
-
-### 5. Add observability
-
-- Record request counts, latency, provider errors, and fallback attempts.
-- Track token usage and estimated cost by team and model.
-- Add OpenTelemetry traces and Prometheus metrics.
-- Create Grafana dashboards without exposing prompts or credentials.
-
-### 6. Package and demonstrate
-
-- Add a local development setup for the gateway and supporting services.
-- Document configuration and example requests.
-- Demonstrate successful requests, provider failover, rate limiting, and budget enforcement.
-- Test concurrent requests and failure scenarios.
 
 ## First-version scope
 
 The initial gateway serves `GET /health` and `POST /v1/generate`. It forwards non-streaming text requests to the local Ollama model `qwen2.5:latest`. If the primary attempt times out or Ollama returns an HTTP 5xx error, the gateway tries `gemma3:latest` once. The response names the model that answered. Both models use the same Ollama instance, so this handles failures of a model attempt while Ollama is reachable. Install the fallback model with `ollama pull gemma3:latest` if needed.
 
-## Deployment
+## Project status
 
-Local development runs FastAPI alongside Ollama. The proposed hosted demo uses Docker Compose on one cloud VM. The gateway exposes the public endpoint, while Ollama and Redis stay on the private network. VM sizing depends on local model performance measurements.
+The local Docker Compose demo has been verified. It includes a live Ollama request, a simulated model fallback with both attempts in one trace, and live Redis checks for concurrent rate limits and token reservations. Cloud hosting is on hold.
 
-## Open decisions
+## Roadmap
 
-- Second model or provider for fallback.
-- Additional generation parameters to support.
-- Which errors trigger fallback and how model differences are handled.
-- Team rate limits, budget periods, and cost estimates.
-- Behavior when Redis or a provider is unavailable.
-
-## Completion criteria
-
-- A client can send a request through the gateway and receive a model response.
-- An eligible primary-provider failure triggers the configured fallback.
-- Invalid requests and authentication failures return clear errors.
-- Team rate limits and budgets remain enforced during concurrent requests.
-- Metrics and traces make request outcomes and fallback behavior visible.
-- Another developer can run the project using the documentation.
+- Add a second provider for failover when the Ollama instance is unavailable.
+- Add cost tracking and currency budgets for hosted providers.
+- Evaluate additional generation parameters as client needs arise.
