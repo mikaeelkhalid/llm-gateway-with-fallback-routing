@@ -1,0 +1,132 @@
+# LLM Gateway with Fallback Routing
+
+The LLM Gateway gives applications a single HTTP endpoint for text generation. The current version sends requests to a local Ollama model. Provider fallback, team budgets, rate limits, and observability are planned.
+
+## Technology stack
+
+| Component            | Technology                                                |
+| -------------------- | --------------------------------------------------------- |
+| Backend              | Python with FastAPI                                       |
+| Provider HTTP client | HTTPX                                                     |
+| Rate limiting        | Redis token bucket                                        |
+| Observability        | OpenTelemetry + Prometheus                                |
+| Dashboards           | Grafana                                                   |
+| Providers            | Ollama first, with OpenAI and Anthropic as future options |
+
+The gateway calls provider HTTP APIs directly. Applications built with ADK or LangChain can call the gateway over HTTP.
+
+## Run locally
+
+The gateway requires Python 3 and a running Ollama instance. If `qwen2.5:latest` is missing, install it with `ollama pull qwen2.5:latest`.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --reload
+```
+
+With the server running, send a prompt from a second terminal:
+
+```bash
+curl -sS http://127.0.0.1:8000/v1/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Explain what a proxy does in one sentence."}'
+```
+
+The response contains the `model` name and the generated text in `response`. The `GET /health` endpoint checks whether the gateway is running.
+
+## Planned architecture
+
+```text
+Client application
+        |
+        v
+LLM gateway
+  - Identify the team
+  - Check rate limits and budget
+  - Select a provider and model
+  - Send the request
+  - Try an eligible fallback if the request fails
+  - Record usage, cost, latency, and errors
+        |
+        +--> OpenAI
+        +--> Anthropic
+        +--> Ollama
+
+Supporting services
+  Redis          -> shared rate-limit and budget state
+  OpenTelemetry  -> request tracing
+  Prometheus     -> metrics
+  Grafana        -> dashboards
+```
+
+## Roadmap
+
+### 1. Understand the request flow
+
+- Follow a request from the client through FastAPI to Ollama and back.
+- Define the gateway's initial API and configuration.
+- Decide how teams, models, and provider routes are represented.
+
+### 2. Build the smallest working gateway
+
+- Add a health endpoint and a text-generation endpoint.
+- Connect one provider.
+- Validate requests and return a consistent response format.
+- Keep provider credentials in environment variables.
+
+### 3. Add provider fallback
+
+- Add a second provider through a common adapter interface.
+- Configure an ordered list of provider/model routes.
+- Set request timeouts and decide which failures allow fallback.
+- Bound retries and fallback attempts to control latency and cost.
+- Test provider failures using simulated responses.
+
+### 4. Add team controls
+
+- Associate gateway API keys with teams.
+- Implement Redis-backed token-bucket rate limiting.
+- Define budget periods and track estimated spending per team.
+- Reserve budget before requests and reconcile against returned usage.
+- Define how local models and missing provider usage data are accounted for.
+
+### 5. Add observability
+
+- Record request counts, latency, provider errors, and fallback attempts.
+- Track token usage and estimated cost by team and model.
+- Add OpenTelemetry traces and Prometheus metrics.
+- Create Grafana dashboards without exposing prompts or credentials.
+
+### 6. Package and demonstrate
+
+- Add a local development setup for the gateway and supporting services.
+- Document configuration and example requests.
+- Demonstrate successful requests, provider failover, rate limiting, and budget enforcement.
+- Test concurrent requests and failure scenarios.
+
+## First-version scope
+
+The initial gateway serves `GET /health` and `POST /v1/generate`. It forwards non-streaming text requests to the local Ollama model `qwen2.5:latest`. The next milestone adds a second route and verifies fallback.
+
+## Deployment
+
+Local development runs FastAPI alongside Ollama. The proposed hosted demo uses Docker Compose on one cloud VM. The gateway exposes the public endpoint, while Ollama and Redis stay on the private network. VM sizing depends on local model performance measurements.
+
+## Open decisions
+
+- Second model or provider for fallback.
+- Additional generation parameters to support.
+- Which errors trigger fallback and how model differences are handled.
+- Team rate limits, budget periods, and cost estimates.
+- Behavior when Redis or a provider is unavailable.
+
+## Completion criteria
+
+- A client can send a request through the gateway and receive a model response.
+- An eligible primary-provider failure triggers the configured fallback.
+- Invalid requests and authentication failures return clear errors.
+- Team rate limits and budgets remain enforced during concurrent requests.
+- Metrics and traces make request outcomes and fallback behavior visible.
+- Another developer can run the project using the documentation.
