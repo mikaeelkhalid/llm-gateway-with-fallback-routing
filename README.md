@@ -23,18 +23,24 @@ The gateway requires Python 3 and a running Ollama instance. If `qwen2.5:latest`
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+export GATEWAY_ENGINEERING_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+printf 'Engineering key for this local session: %s\n' "$GATEWAY_ENGINEERING_KEY"
 python -m uvicorn main:app --reload
 ```
 
-With the server running, send a prompt from a second terminal:
+With the server running, open a second terminal. Paste the key printed by the first terminal when prompted, then send a request.
 
 ```bash
+read -rs 'TEAM_KEY?Engineering API key: '
 curl -sS http://127.0.0.1:8000/v1/generate \
+  -H "Authorization: Bearer $TEAM_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"prompt":"Explain what a proxy does in one sentence."}'
 ```
 
 The response contains the `model` name and the generated text in `response`. The `GET /health` endpoint checks whether the gateway is running.
+
+The gateway maps each key to a team. A second team can be enabled by setting `GATEWAY_RESEARCH_KEY` to a different key before starting the server. Missing or invalid keys receive HTTP 401. Health checks require no key.
 
 ## Planned architecture
 

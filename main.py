@@ -1,11 +1,17 @@
+import os
+from secrets import compare_digest
+from typing import Annotated
+
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="LLM Gateway")
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 MODELS = ("qwen2.5:latest", "gemma3:latest")
+bearer = HTTPBearer(auto_error=False)
 
 
 class GenerateRequest(BaseModel):
@@ -17,7 +23,26 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/v1/generate")
+def authenticate_team(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> str:
+    teams = {
+        "engineering": os.getenv("GATEWAY_ENGINEERING_KEY"),
+        "research": os.getenv("GATEWAY_RESEARCH_KEY"),
+    }
+    configured = {team: key for team, key in teams.items() if key}
+    if not configured or len(set(configured.values())) != len(configured):
+        raise HTTPException(503, "Gateway team authentication is not configured correctly")
+
+    if credentials:
+        for team, key in configured.items():
+            if compare_digest(credentials.credentials.encode(), key.encode()):
+                return team
+
+    raise HTTPException(401, "A valid team API key is required", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.post("/v1/generate", dependencies=[Depends(authenticate_team)])
 async def generate(request: GenerateRequest) -> dict[str, str]:
     async with httpx.AsyncClient(timeout=60.0) as client:
         for model in MODELS:
