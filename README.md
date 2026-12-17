@@ -1,6 +1,6 @@
 # LLM Gateway with Fallback Routing
 
-The LLM Gateway gives applications a single HTTP endpoint for text generation. The current version sends requests to a local Ollama model. Provider fallback, team budgets, rate limits, and observability are planned.
+The LLM Gateway gives applications a single HTTP endpoint for text generation. The gateway sends requests to local Ollama and can fall back to a second model. Team budgets, rate limits, and observability are planned.
 
 ## Technology stack
 
@@ -108,7 +108,7 @@ Supporting services
 
 ## First-version scope
 
-The initial gateway serves `GET /health` and `POST /v1/generate`. It forwards non-streaming text requests to the local Ollama model `qwen2.5:latest`. The next milestone adds a second route and verifies fallback.
+The initial gateway serves `GET /health` and `POST /v1/generate`. It forwards non-streaming text requests to the local Ollama model `qwen2.5:latest`. If the primary attempt times out or Ollama returns an HTTP 5xx error, the gateway tries `gemma3:latest` once. The response names the model that answered. Both models use the same Ollama instance, so this handles failures of a model attempt while Ollama is reachable. Install the fallback model with `ollama pull gemma3:latest` if needed.
 
 ## Deployment
 
