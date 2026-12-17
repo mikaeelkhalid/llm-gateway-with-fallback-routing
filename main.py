@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
+from budget import MAX_OUTPUT_TOKENS, reserve_tokens, settle_tokens
 from rate_limit import check_rate_limit, lifespan
 
 app = FastAPI(title="LLM Gateway", lifespan=lifespan)
@@ -53,10 +54,16 @@ async def generate(
     await check_rate_limit(request, team)
     async with httpx.AsyncClient(timeout=60.0) as client:
         for model in MODELS:
+            reservation = await reserve_tokens(request, team)
             try:
                 response = await client.post(
                     OLLAMA_URL,
-                    json={"model": model, "prompt": payload.prompt, "stream": False},
+                    json={
+                        "model": model,
+                        "prompt": payload.prompt,
+                        "stream": False,
+                        "options": {"num_predict": MAX_OUTPUT_TOKENS},
+                    },
                 )
                 response.raise_for_status()
             except httpx.TimeoutException:
@@ -68,17 +75,20 @@ async def generate(
             except httpx.RequestError as exc:
                 raise HTTPException(502, "Ollama request failed") from exc
             else:
-                return {"model": model, "response": generated_text(response)}
+                text, used = generated_text(response)
+                await settle_tokens(request, reservation, used)
+                return {"model": model, "response": text}
 
     raise failure
 
 
-def generated_text(response: httpx.Response) -> str:
+def generated_text(response: httpx.Response) -> tuple[str, object]:
     try:
-        text = response.json()["response"]
+        body = response.json()
+        text = body["response"]
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(502, "Ollama returned an unexpected response") from exc
     if not isinstance(text, str):
         raise HTTPException(502, "Ollama returned an unexpected response")
 
-    return text
+    return text, body.get("eval_count")

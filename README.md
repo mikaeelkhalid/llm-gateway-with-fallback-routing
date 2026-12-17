@@ -1,6 +1,6 @@
 # LLM Gateway with Fallback Routing
 
-The LLM Gateway gives applications a single HTTP endpoint for text generation. The gateway sends requests to local Ollama and can fall back to a second model. Team budgets, rate limits, and observability are planned.
+The LLM Gateway gives applications a single HTTP endpoint for text generation. The gateway sends requests to local Ollama and can fall back to a second model. It enforces rate limits and daily output token budgets per team. Observability is planned.
 
 ## Technology stack
 
@@ -43,6 +43,8 @@ The response contains the `model` name and the generated text in `response`. The
 The gateway maps each key to a team. A second team can be enabled by setting `GATEWAY_RESEARCH_KEY` to a different key before starting the server. Missing or invalid keys receive HTTP 401. Health checks require no key.
 
 Each team starts with five request tokens and refills one token every 12 seconds, up to five. A generation request costs one token, including any fallback attempt. If the bucket is empty, the gateway returns HTTP 429 with a `Retry-After` header in seconds. If Redis is unavailable, generation returns HTTP 503.
+
+Each team receives 5,000 generated tokens per UTC day. Each Ollama attempt reserves up to 256 output tokens, and successful responses with usage data return the unused portion. Failed attempts and attempts without usage data keep the full reservation. A fallback attempt requires its own reservation. If the team has fewer than 256 tokens available, the gateway returns HTTP 429. This budget measures local output tokens. Dollar budgets for hosted providers remain planned.
 
 ## Planned architecture
 
