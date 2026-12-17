@@ -144,13 +144,16 @@ The check uses a temporary team. It fills the budget with concurrent reservation
 
 ## Local architecture
 
-```text
-Client -> FastAPI gateway -> Ollama on macOS
-                |               - Qwen primary
-                |               - Gemma fallback
-                +-- Redis for rate limits and token budgets
-                +-- Prometheus metrics -> Grafana
-                +-- OpenTelemetry traces -> Jaeger
+![Local architecture showing the FastAPI gateway, Redis, Ollama model routing, and monitoring](architecture/llm-gateway.png)
+
+The diagram source is in [architecture/diagram.py](architecture/diagram.py). To regenerate the image on macOS, install Graphviz if `dot` is missing, then install the diagram dependency in a virtual environment. [Diagrams installation guide](https://diagrams.mingrammer.com/docs/getting-started/installation)
+
+```bash
+command -v dot >/dev/null || brew install graphviz
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r architecture/requirements.txt
+python architecture/diagram.py
 ```
 
 ## Fallback behavior
