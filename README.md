@@ -78,6 +78,16 @@ Compose also starts Grafana at `http://127.0.0.1:3000/d/llm-gateway` with a read
 
 Compose starts Jaeger at `http://127.0.0.1:16686`. Send an authenticated generation request, select the `llm-gateway` service in Jaeger, and open the trace. The parent span shows the gateway response status. Each `ollama.generate` span shows the model attempted and whether it was a fallback. Traces exclude prompts, generated text, and API keys. The local Jaeger instance stores traces in memory.
 
+### Verify fallback
+
+With the Compose gateway running, pass the smoke check into a separate Python process inside the gateway container:
+
+```bash
+docker compose exec -T gateway python - < tests/check_fallback.py
+```
+
+The check simulates an Ollama HTTP 503 for Qwen, then a successful Gemma response. It verifies that the API returns Gemma's response and that both model attempts belong to the same trace. The check uses simulated usage controls and an in-memory trace exporter, so it leaves the running Ollama service and Redis team balances alone.
+
 ### Target architecture
 
 ```text
