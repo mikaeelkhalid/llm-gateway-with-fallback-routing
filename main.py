@@ -3,11 +3,13 @@ from secrets import compare_digest
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="LLM Gateway")
+from rate_limit import check_rate_limit, lifespan
+
+app = FastAPI(title="LLM Gateway", lifespan=lifespan)
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 MODELS = ("qwen2.5:latest", "gemma3:latest")
@@ -42,14 +44,19 @@ def authenticate_team(
     raise HTTPException(401, "A valid team API key is required", headers={"WWW-Authenticate": "Bearer"})
 
 
-@app.post("/v1/generate", dependencies=[Depends(authenticate_team)])
-async def generate(request: GenerateRequest) -> dict[str, str]:
+@app.post("/v1/generate")
+async def generate(
+    payload: GenerateRequest,
+    request: Request,
+    team: Annotated[str, Depends(authenticate_team)],
+) -> dict[str, str]:
+    await check_rate_limit(request, team)
     async with httpx.AsyncClient(timeout=60.0) as client:
         for model in MODELS:
             try:
                 response = await client.post(
                     OLLAMA_URL,
-                    json={"model": model, "prompt": request.prompt, "stream": False},
+                    json={"model": model, "prompt": payload.prompt, "stream": False},
                 )
                 response.raise_for_status()
             except httpx.TimeoutException:

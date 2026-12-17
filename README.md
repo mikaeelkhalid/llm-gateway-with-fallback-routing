@@ -17,7 +17,7 @@ The gateway calls provider HTTP APIs directly. Applications built with ADK or La
 
 ## Run locally
 
-The gateway requires Python 3 and a running Ollama instance. If `qwen2.5:latest` is missing, install it with `ollama pull qwen2.5:latest`.
+The gateway requires Python 3, Ollama, and Redis. If `qwen2.5:latest` is missing, install it with `ollama pull qwen2.5:latest`. If Redis is installed and stopped, run `redis-server --bind 127.0.0.1` in a separate terminal. The gateway defaults to `redis://127.0.0.1:6379/0`; set `REDIS_URL` to use a different instance.
 
 ```bash
 python3 -m venv .venv
@@ -41,6 +41,8 @@ curl -sS http://127.0.0.1:8000/v1/generate \
 The response contains the `model` name and the generated text in `response`. The `GET /health` endpoint checks whether the gateway is running.
 
 The gateway maps each key to a team. A second team can be enabled by setting `GATEWAY_RESEARCH_KEY` to a different key before starting the server. Missing or invalid keys receive HTTP 401. Health checks require no key.
+
+Each team starts with five request tokens and refills one token every 12 seconds, up to five. A generation request costs one token, including any fallback attempt. If the bucket is empty, the gateway returns HTTP 429 with a `Retry-After` header in seconds. If Redis is unavailable, generation returns HTTP 503.
 
 ## Planned architecture
 
