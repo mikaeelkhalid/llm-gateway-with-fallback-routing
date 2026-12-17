@@ -70,6 +70,10 @@ Each team receives 5,000 generated tokens per UTC day. Each Ollama attempt reser
 
 Docker Compose starts Prometheus at `http://127.0.0.1:9090`. It scrapes the gateway's `/metrics` endpoint every 15 seconds. After sending a generation request, query `gateway_generate_requests_total` in Prometheus to see counts by HTTP status. The `gateway_generate_duration_seconds` histogram measures request latency, and `gateway_fallback_attempts_total` counts attempts sent to the backup model.
 
+### Grafana dashboard
+
+Compose also starts Grafana at `http://127.0.0.1:3000/d/llm-gateway` with a read-only dashboard. It shows generation requests by HTTP status, average generation latency, and fallback attempts. The dashboard reads from the Compose Prometheus service and refreshes every 15 seconds. Anonymous viewer access is enabled for local development.
+
 ### Target architecture
 
 ```text
