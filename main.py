@@ -12,7 +12,7 @@ from rate_limit import check_rate_limit, lifespan
 
 app = FastAPI(title="LLM Gateway", lifespan=lifespan)
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
 MODELS = ("qwen2.5:latest", "gemma3:latest")
 bearer = HTTPBearer(auto_error=False)
 

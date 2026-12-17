@@ -1,0 +1,27 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434/api/generate}"
+      REDIS_URL: redis://redis:6379/0
+      GATEWAY_ENGINEERING_KEY: "${GATEWAY_ENGINEERING_KEY:?Set an engineering API key before starting Compose}"
+      GATEWAY_RESEARCH_KEY: "${GATEWAY_RESEARCH_KEY:-}"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis-data:

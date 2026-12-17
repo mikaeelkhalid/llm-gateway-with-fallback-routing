@@ -17,6 +17,24 @@ The gateway calls provider HTTP APIs directly. Applications built with ADK or La
 
 ## Run locally
 
+### Docker Compose on macOS
+
+Start Docker Desktop and Ollama on the Mac. Stop any existing gateway process on port 8000, then run:
+
+```bash
+export GATEWAY_ENGINEERING_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose up --build -d
+curl -sS http://127.0.0.1:8000/health
+curl -sS http://127.0.0.1:8000/v1/generate \
+  -H "Authorization: Bearer $GATEWAY_ENGINEERING_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Explain what a proxy does in one sentence."}'
+```
+
+Compose starts FastAPI and Redis. FastAPI reaches Ollama on the Mac through `host.docker.internal` and Redis through the Compose service name `redis`. Set `OLLAMA_URL` to override the full generation endpoint. `docker compose down` stops the containers and keeps Redis data in the named volume.
+
+### Run directly with Python
+
 The gateway requires Python 3, Ollama, and Redis. If `qwen2.5:latest` is missing, install it with `ollama pull qwen2.5:latest`. If Redis is installed and stopped, run `redis-server --bind 127.0.0.1` in a separate terminal. The gateway defaults to `redis://127.0.0.1:6379/0`; set `REDIS_URL` to use a different instance.
 
 ```bash
