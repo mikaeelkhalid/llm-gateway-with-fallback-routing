@@ -6,6 +6,7 @@ services:
     environment:
       OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434/api/generate}"
       REDIS_URL: redis://redis:6379/0
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       GATEWAY_ENGINEERING_KEY: "${GATEWAY_ENGINEERING_KEY:?Set an engineering API key before starting Compose}"
       GATEWAY_RESEARCH_KEY: "${GATEWAY_RESEARCH_KEY:-}"
     depends_on:
@@ -44,6 +45,11 @@ services:
       - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
 
 volumes:
   redis-data:

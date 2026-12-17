@@ -6,6 +6,11 @@ from typing import Annotated
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
@@ -20,6 +25,12 @@ bearer = HTTPBearer(auto_error=False)
 REQUESTS = Counter("gateway_generate_requests_total", "Generation requests", ["status"])
 LATENCY = Histogram("gateway_generate_duration_seconds", "Generation request duration")
 FALLBACKS = Counter("gateway_fallback_attempts_total", "Fallback model attempts")
+tracer = trace.get_tracer(__name__)
+trace_endpoint = os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+if trace_endpoint:
+    provider = TracerProvider(resource=Resource.create({"service.name": "llm-gateway"}))
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=trace_endpoint)))
+    tracer = provider.get_tracer(__name__)
 
 
 class GenerateRequest(BaseModel):
@@ -33,13 +44,20 @@ async def measure_generation(request: Request, call_next):
 
     start = perf_counter()
     status = 500
-    try:
-        response = await call_next(request)
-        status = response.status_code
-        return response
-    finally:
-        REQUESTS.labels(status=str(status)).inc()
-        LATENCY.observe(perf_counter() - start)
+    with tracer.start_as_current_span(
+        "POST /v1/generate", kind=trace.SpanKind.SERVER,
+        record_exception=False, set_status_on_exception=False,
+    ) as span:
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            span.set_attribute("http.response.status_code", status)
+            if status >= 500:
+                span.set_status(trace.StatusCode.ERROR)
+            REQUESTS.labels(status=str(status)).inc()
+            LATENCY.observe(perf_counter() - start)
 
 
 @app.get("/metrics", include_in_schema=False)
@@ -84,16 +102,27 @@ async def generate(
             if index > 0:
                 FALLBACKS.inc()
             try:
-                response = await client.post(
-                    OLLAMA_URL,
-                    json={
-                        "model": model,
-                        "prompt": payload.prompt,
-                        "stream": False,
-                        "options": {"num_predict": MAX_OUTPUT_TOKENS},
-                    },
-                )
-                response.raise_for_status()
+                with tracer.start_as_current_span(
+                    "ollama.generate", kind=trace.SpanKind.CLIENT,
+                    attributes={"gen_ai.request.model": model, "gateway.fallback": index > 0},
+                    record_exception=False, set_status_on_exception=False,
+                ) as span:
+                    try:
+                        response = await client.post(
+                            OLLAMA_URL,
+                            json={
+                                "model": model,
+                                "prompt": payload.prompt,
+                                "stream": False,
+                                "options": {"num_predict": MAX_OUTPUT_TOKENS},
+                            },
+                        )
+                        span.set_attribute("http.response.status_code", response.status_code)
+                        response.raise_for_status()
+                        text, used = generated_text(response)
+                    except (httpx.HTTPError, HTTPException):
+                        span.set_status(trace.StatusCode.ERROR)
+                        raise
             except httpx.TimeoutException:
                 failure = HTTPException(504, "Ollama took too long to respond")
             except httpx.HTTPStatusError as exc:
@@ -103,7 +132,6 @@ async def generate(
             except httpx.RequestError as exc:
                 raise HTTPException(502, "Ollama request failed") from exc
             else:
-                text, used = generated_text(response)
                 await settle_tokens(request, reservation, used)
                 return {"model": model, "response": text}
 

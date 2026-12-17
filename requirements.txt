@@ -1,5 +1,6 @@
 fastapi
 httpx
+opentelemetry-exporter-otlp-proto-http
 prometheus-client
 redis
 uvicorn

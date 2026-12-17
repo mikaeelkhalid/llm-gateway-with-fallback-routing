@@ -74,6 +74,10 @@ Docker Compose starts Prometheus at `http://127.0.0.1:9090`. It scrapes the gate
 
 Compose also starts Grafana at `http://127.0.0.1:3000/d/llm-gateway` with a read-only dashboard. It shows generation requests by HTTP status, average generation latency, and fallback attempts. The dashboard reads from the Compose Prometheus service and refreshes every 15 seconds. Anonymous viewer access is enabled for local development.
 
+### Request traces
+
+Compose starts Jaeger at `http://127.0.0.1:16686`. Send an authenticated generation request, select the `llm-gateway` service in Jaeger, and open the trace. The parent span shows the gateway response status. Each `ollama.generate` span shows the model attempted and whether it was a fallback. Traces exclude prompts, generated text, and API keys. The local Jaeger instance stores traces in memory.
+
 ### Target architecture
 
 ```text
