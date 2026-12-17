@@ -98,6 +98,16 @@ docker compose exec -T gateway python - < tests/check_rate_limit.py
 
 The check submits six concurrent attempts for one temporary team and verifies that five pass and one is rate limited with a retry hint. It then verifies that a second team can still make a request. The check calls the rate limiter directly, uses live Redis, and removes only its own temporary keys.
 
+### Verify the daily token budget
+
+Run the budget smoke check against the Redis service in Compose:
+
+```bash
+docker compose exec -T gateway python - < tests/check_budget.py
+```
+
+The check uses a temporary team. It fills the budget with concurrent reservations, confirms that one excess attempt gets HTTP 429, and verifies that settling an attempt refunds unused tokens exactly once. It then confirms that the refund makes room for another reservation and removes its temporary Redis keys.
+
 ### Target architecture
 
 ```text
