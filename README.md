@@ -66,6 +66,12 @@ Each team receives 5,000 generated tokens per UTC day. Each Ollama attempt reser
 
 ## Planned architecture
 
+### Prometheus metrics
+
+Docker Compose starts Prometheus at `http://127.0.0.1:9090`. It scrapes the gateway's `/metrics` endpoint every 15 seconds. After sending a generation request, query `gateway_generate_requests_total` in Prometheus to see counts by HTTP status. The `gateway_generate_duration_seconds` histogram measures request latency, and `gateway_fallback_attempts_total` counts attempts sent to the backup model.
+
+### Target architecture
+
 ```text
 Client application
         |
