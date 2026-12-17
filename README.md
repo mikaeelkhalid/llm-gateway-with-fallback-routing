@@ -88,6 +88,16 @@ docker compose exec -T gateway python - < tests/check_fallback.py
 
 The check simulates an Ollama HTTP 503 for Qwen, then a successful Gemma response. It verifies that the API returns Gemma's response and that both model attempts belong to the same trace. The check uses simulated usage controls and an in-memory trace exporter, so it leaves the running Ollama service and Redis team balances alone.
 
+### Verify team rate limits
+
+Run the rate-limit smoke check against the Redis service in Compose:
+
+```bash
+docker compose exec -T gateway python - < tests/check_rate_limit.py
+```
+
+The check submits six concurrent attempts for one temporary team and verifies that five pass and one is rate limited with a retry hint. It then verifies that a second team can still make a request. The check calls the rate limiter directly, uses live Redis, and removes only its own temporary keys.
+
 ### Target architecture
 
 ```text
