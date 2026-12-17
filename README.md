@@ -153,16 +153,6 @@ Client -> FastAPI gateway -> Ollama on macOS
                 +-- OpenTelemetry traces -> Jaeger
 ```
 
-## First-version scope
+## Fallback behavior
 
-The initial gateway serves `GET /health` and `POST /v1/generate`. It forwards non-streaming text requests to the local Ollama model `qwen2.5:latest`. If the primary attempt times out or Ollama returns an HTTP 5xx error, the gateway tries `gemma3:latest` once. The response names the model that answered. Both models use the same Ollama instance, so this handles failures of a model attempt while Ollama is reachable. Install the fallback model with `ollama pull gemma3:latest` if needed.
-
-## Project status
-
-The local Docker Compose demo has been verified. It includes a live Ollama request, a simulated model fallback with both attempts in one trace, and live Redis checks for concurrent rate limits and token reservations. Cloud hosting is on hold.
-
-## Roadmap
-
-- Add a second provider for failover when the Ollama instance is unavailable.
-- Add cost tracking and currency budgets for hosted providers.
-- Evaluate additional generation parameters as client needs arise.
+The gateway sends non-streaming requests to `qwen2.5:latest`. If that attempt times out or returns HTTP 5xx, it tries `gemma3:latest` once. The response identifies the model that answered. Both models run on the same Ollama instance, so fallback requires that instance to remain reachable.
